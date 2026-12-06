@@ -36,6 +36,10 @@ public with sharing class FlowAES256DecryptValueAction {
         for (DecryptRequest req : requests) {
             DecryptResult res = new DecryptResult();
             try {
+                if (req == null) {
+                    throw new FlowAES256Util.AES256Exception('Request cannot be null.');
+                }
+                FlowAES256Util.requireUnmaskPermission();
                 Blob key = FlowAES256Util.getKey(req.keyName);
                 List<String> problems = new List<String>();
 

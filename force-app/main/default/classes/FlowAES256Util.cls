@@ -8,6 +8,7 @@ public inherited sharing class FlowAES256Util {
     public class AES256Exception extends Exception {}
 
     public static final String KEY_RECORD_NAME = 'Default_Key';
+    public static final String UNMASK_PERMISSION = 'AES256_Unmask_Data';
     public static final String LOG_SEPARATOR = ': ';
     public static final String MASK_PLACEHOLDER = '*****';
 
@@ -40,21 +41,58 @@ public inherited sharing class FlowAES256Util {
         Schema.DisplayType.BOOLEAN
     };
 
-    // First line of every log written by this version, naming the key that encrypted it
+    // First line of every signed log, authenticating the record Id and log body
+    public static final String MAC_HEADER = '#mac' + LOG_SEPARATOR;
+    // Key header line, naming the key that encrypted the log
     public static final String KEY_HEADER = '#key' + LOG_SEPARATOR;
 
     // Keys are read once per transaction, however many Flow interviews ask for them
     private static Map<String, Blob> keyCache = new Map<String, Blob>();
+    private static Boolean cachedIsSystemAdmin;
 
     // Lets unit tests supply keys, as Custom Metadata records cannot be inserted in tests
     @TestVisible
     private static Map<String, String> testKeys;
 
     @TestVisible
+    private static Boolean testUnmaskAuthorized;
+
+    @TestVisible
     private static void setTestKey(String keyName, String encodedKey) {
         if (testKeys == null) testKeys = new Map<String, String>();
         testKeys.put(resolveKeyName(keyName), encodedKey);
         keyCache.clear();
+    }
+
+    @TestVisible
+    private static void setTestUnmaskAuthorized(Boolean authorized) {
+        testUnmaskAuthorized = authorized;
+    }
+
+    // Requires System Administrator profile or the AES256_Unmask_Data custom permission
+    public static void requireUnmaskPermission() {
+        if (testUnmaskAuthorized != null) {
+            if (!testUnmaskAuthorized) {
+                throw new AES256Exception(
+                    'Insufficient privileges to decrypt or unmask data. System Administrator profile or '
+                    + UNMASK_PERMISSION + ' custom permission is required.');
+            }
+            return;
+        }
+        if (FeatureManagement.checkPermission(UNMASK_PERMISSION) || isSystemAdmin()) {
+            return;
+        }
+        throw new AES256Exception(
+            'Insufficient privileges to decrypt or unmask data. System Administrator profile or '
+            + UNMASK_PERMISSION + ' custom permission is required.');
+    }
+
+    private static Boolean isSystemAdmin() {
+        if (cachedIsSystemAdmin == null) {
+            List<User> users = [SELECT Profile.Name FROM User WHERE Id = :UserInfo.getUserId() LIMIT 1];
+            cachedIsSystemAdmin = !users.isEmpty() && users[0].Profile.Name == 'System Administrator';
+        }
+        return cachedIsSystemAdmin;
     }
 
     // A blank key name means the Default_Key record
@@ -224,6 +262,24 @@ public inherited sharing class FlowAES256Util {
         List<String> lines = new List<String>{ KEY_HEADER + resolveKeyName(keyName) };
         lines.addAll(fieldLines);
         return String.join(lines, '\n');
+    }
+
+    // Signs the log with HMAC-SHA256 bound to recordId so ciphertext cannot be altered or swapped across records
+    public static String signLog(Blob key, Id recordId, String keyName, List<String> fieldLines) {
+        String body = buildLog(keyName, fieldLines);
+        String mac = computeLogMac(key, recordId, body);
+        return MAC_HEADER + mac + '\n' + body;
+    }
+
+    public static Boolean verifyLogMac(Blob key, Id recordId, List<String> bodyLines, String expectedMac) {
+        String actualMac = computeLogMac(key, recordId, String.join(bodyLines, '\n'));
+        return actualMac == expectedMac;
+    }
+
+    private static String computeLogMac(Blob key, Id recordId, String body) {
+        Blob macKey = Crypto.generateDigest('SHA-256', Blob.valueOf('AES256-HMAC-v1:' + EncodingUtil.base64Encode(key)));
+        Blob mac = Crypto.generateMac('hmacSHA256', Blob.valueOf(String.valueOf(recordId) + '\n' + body), macKey);
+        return EncodingUtil.base64Encode(mac);
     }
 
     // Returns the key named in the log header, or null for logs written before the header existed

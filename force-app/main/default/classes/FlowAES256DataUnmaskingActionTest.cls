@@ -256,6 +256,53 @@ private class FlowAES256DataUnmaskingActionTest {
         System.assertEquals(new List<String>{ c.Id }, wrongStatus.failedRecordIds);
     }
 
+    @IsTest
+    static void testUnmaskRequiresAdminOrCustomPermission() {
+        FlowAES256TestData.useNewKey();
+        Contact c = FlowAES256TestData.insertContacts(1)[0];
+        FlowAES256TestData.mask(new List<SObject>{ c }, new List<String>{ 'Email' });
+        String log = FlowAES256TestData.requeryContact(c.Id).Description;
+
+        FlowAES256Util.setTestUnmaskAuthorized(false);
+        try {
+            FlowAES256DataUnmaskingAction.UnmaskResult res = FlowAES256TestData.unmask(new List<SObject>{ c });
+            System.assert(!res.isSuccess);
+            System.assert(res.message.contains('Insufficient privileges'), res.message);
+            assertStillMasked(c.Id, log);
+        } finally {
+            FlowAES256Util.setTestUnmaskAuthorized(null);
+        }
+    }
+
+    @IsTest
+    static void testSignedLogRejectsCrossRecordCopy() {
+        FlowAES256TestData.useNewKey();
+        List<Contact> contacts = FlowAES256TestData.insertContacts(2);
+        FlowAES256TestData.mask(new List<SObject>{ contacts[0] }, new List<String>{ 'Email' });
+
+        String signedLogFromFirst = FlowAES256TestData.requeryContact(contacts[0].Id).Description;
+        System.assert(signedLogFromFirst.startsWith(FlowAES256Util.MAC_HEADER), 'Masking should sign new logs');
+
+        contacts[1].Description = signedLogFromFirst;
+        contacts[1].Email = null;
+        contacts[1].DoNotCall = true;
+        update contacts[1];
+
+        FlowAES256DataUnmaskingAction.UnmaskResult res = FlowAES256TestData.unmask(new List<SObject>{ contacts[1] });
+        System.assert(!res.isSuccess);
+        System.assert(res.message.contains('could not verify log integrity'), res.message);
+        assertStillMasked(contacts[1].Id, signedLogFromFirst);
+    }
+
+    @IsTest
+    static void testNullRequestReturnsError() {
+        List<FlowAES256DataUnmaskingAction.UnmaskResult> res =
+            FlowAES256DataUnmaskingAction.processRecords(new List<FlowAES256DataUnmaskingAction.UnmaskRequest>{ null });
+        System.assertEquals(1, res.size());
+        System.assert(!res[0].isSuccess);
+        System.assert(res[0].message.contains('Request cannot be null'), res[0].message);
+    }
+
     private static void assertStillMasked(Id contactId, String expectedLog) {
         Contact c = FlowAES256TestData.requeryContact(contactId);
         System.assertEquals(expectedLog, c.Description, 'Log must be kept so the data can still be recovered');

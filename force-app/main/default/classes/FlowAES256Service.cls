@@ -133,7 +133,7 @@ public inherited sharing class FlowAES256Service {
             Set<Id> recordIds = idsByType.get(sObjectType);
             String soql = 'SELECT ' + String.join(new List<String>(fieldsByType.get(sObjectType)), ', ')
                 + ' FROM ' + sObjectType.getDescribe().getName() + ' WHERE Id IN :recordIds';
-            recordsById.putAll(Database.query(soql));
+            recordsById.putAll(Database.query(soql, AccessLevel.USER_MODE));
         }
 
         for (Outcome outcome : outcomes) {
@@ -216,7 +216,7 @@ public inherited sharing class FlowAES256Service {
         Map<Integer, List<String>> errorsByOutcome = new Map<Integer, List<String>>();
         for (Schema.SObjectType sObjectType : recordsByType.keySet()) {
             List<SObject> records = recordsByType.get(sObjectType);
-            List<Database.SaveResult> saveResults = Database.update(records, false);
+            List<Database.SaveResult> saveResults = Database.update(records, false, AccessLevel.USER_MODE);
             for (Integer j = 0; j < saveResults.size(); j++) {
                 if (saveResults[j].isSuccess()) continue;
                 Integer owner = ownersByType.get(sObjectType)[j];
