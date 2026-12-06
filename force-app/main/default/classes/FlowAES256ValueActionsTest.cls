@@ -97,4 +97,29 @@ private class FlowAES256ValueActionsTest {
             System.assert(res.isSuccess, res.message);
         }
     }
+
+    @IsTest
+    static void testDecryptRequiresAdminOrCustomPermission() {
+        FlowAES256TestData.useNewKey();
+        String cipher = encrypt('secret', null, null).encryptedText;
+
+        FlowAES256Util.setTestUnmaskAuthorized(false);
+        try {
+            FlowAES256DecryptValueAction.DecryptResult res = decrypt(cipher, null, null);
+            System.assert(!res.isSuccess);
+            System.assert(res.message.contains('Insufficient privileges'), res.message);
+            System.assertEquals(null, res.plainText);
+        } finally {
+            FlowAES256Util.setTestUnmaskAuthorized(null);
+        }
+    }
+
+    @IsTest
+    static void testNullDecryptRequestReturnsError() {
+        List<FlowAES256DecryptValueAction.DecryptResult> res =
+            FlowAES256DecryptValueAction.decrypt(new List<FlowAES256DecryptValueAction.DecryptRequest>{ null });
+        System.assertEquals(1, res.size());
+        System.assert(!res[0].isSuccess);
+        System.assert(res[0].message.contains('Request cannot be null'), res[0].message);
+    }
 }

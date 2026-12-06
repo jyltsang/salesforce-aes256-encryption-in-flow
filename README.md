@@ -39,7 +39,7 @@ Admins add invocable actions to a Flow. The masking action takes a collection of
 
 - Protecting data from administrators, developers or anyone able to read Custom Metadata or run Apex in the org. They can obtain the key and decrypt everything.
 - Protecting data from an org-wide compromise, an export of the org's metadata, or a sandbox copy that includes the key record. For that, see the sister repository, [salesforce-hybrid-asymmetric-encryption-in-flow](https://github.com/jyltsang/salesforce-hybrid-asymmetric-encryption-in-flow), which keeps the decryption key off-platform but cannot restore data in the org.
-- Detecting tampering with the log. The log is not authenticated.
+- Detecting tampering with legacy unsigned logs (new logs include a `#mac:` HMAC-SHA256 header bound to the record Id, while legacy logs without `#mac:` remain readable for backward compatibility).
 - A compliance claim of any kind. Whether this satisfies a legal or regulatory requirement is a matter for your own assessment.
 - Replacing Salesforce's own platform encryption, field-level security, sharing rules, backup controls or audit features. This project does not interact with them.
 - Production use on regulated data without an independent security review.
@@ -138,11 +138,11 @@ The org itself is **not** a boundary: key and data share it.
 | | Threat | State in this code | Residual |
 |---|---|---|---|
 | **S**poofing | Replace a key record so new masking uses a key the attacker knows | No detection | High for a metadata editor |
-| **T**ampering | Edit, swap or replace log lines | AES in CBC mode with no MAC, nothing binds a line to its record or field. Unmasking fails cleanly when a line does not decrypt or convert (tested), but a line from another record encrypted with the same key would be accepted | High: not tamper-evident |
+| **T**ampering | Edit, swap or replace log lines | New logs include an HMAC-SHA256 `#mac:` header bound to `recordId` and the log body, so altered or cross-record copied logs are rejected. Legacy logs without `#mac:` remain readable for backward compatibility | Low for signed logs; high if an attacker strips `#mac:` or modifies legacy logs |
 | **R**epudiation | Deny who masked or restored a record | The log holds encrypted values, not who or when. No action audit beyond platform features | Medium |
 | **I**nformation disclosure | Read PI after masking | Anyone with the key decrypts everything. Field names, key name and which fields were non-empty are plain text in the log | **High** for administrators and Apex |
 | **D**enial of service | Prevent restoring, or exhaust limits | Missing or changed key makes logs undecryptable. Bulk path shares queries and DML; CPU cost of encryption has not been measured | Medium |
-| **E**levation of privilege | Use the actions to read or change data beyond the caller's rights | `with sharing` on the actions. Updateability of fields is checked. There is **no permission check on who may unmask** and the query is not run in user mode | Medium to high; access to the Flow and Apex classes is the only gate |
+| **E**levation of privilege | Use the actions to read or change data beyond the caller's rights | `with sharing` on the actions, `AccessLevel.USER_MODE` on SOQL/DML, and `FlowAES256Util.requireUnmaskPermission()` on unmasking/decryption (requires **System Administrator** profile or **`AES256_Unmask_Data`** custom permission) | Low to medium; gated by `USER_MODE` and `AES256_Unmask_Data` |
 
 **Residual risks (not addressed by this code)**
 
@@ -183,8 +183,8 @@ This list is intentionally longer than the claims above.
 
 1. **No independent cryptographic or security review has been done.**
 2. **The key is in the org.** Whoever reads the key record, or runs Apex that reads it, decrypts every log naming it. Visibility is `Public`.
-3. **No authentication of the log.** AES in CBC mode with no MAC, and nothing ties a line to its record or field. Edited lines can fail to decrypt, but a valid ciphertext from another record or field encrypted with the same key would be accepted and restored there. Decrypting with a wrong key normally fails the padding check, but the unit test `testDecryptWithWrongKeyFails` accepts either an error or a wrong result, because by chance a wrong key can occasionally produce valid padding and garbage output.
-4. **No permission gate on unmasking.** Access depends on who can run the Flow or call the Apex classes. The code does not check a permission or role, and the dynamic query is not run in user mode.
+3. **Legacy log compatibility.** New logs are signed with an HMAC-SHA256 `#mac:` header bound to `recordId`, but logs without a `#mac:` header are still accepted for backward compatibility with older logs. Decrypting with a wrong key normally fails the MAC or padding check, though the unit test `testDecryptWithWrongKeyFails` for raw `decrypt()` accepts either an error or a wrong result.
+4. **Permission gate on unmasking and decryption.** `FlowAES256DataUnmaskingAction` and `FlowAES256DecryptValueAction` require either the **System Administrator** profile or the **`AES256_Unmask_Data`** custom permission, and queries/updates run in `AccessLevel.USER_MODE`. Callers still need Apex class access and object/FLS permissions on the target fields.
 5. **Metadata is exposed.** Field API names, the key name, the number of logged fields and which fields were empty are visible in the log. The status checkbox shows which records are masked, and placeholders show which required fields were masked.
 6. **Platform behaviour is assumed.** The cipher mode and padding behind `Crypto.encryptWithManagedIV('AES256', …)` are not shown by this repository.
 
@@ -210,6 +210,17 @@ This list is intentionally longer than the claims above.
 18. **Test results are author-reported.** The author reports the tests passed in a sandbox; no log or coverage report is stored.
 19. **The "audit log" is a recovery record, not an audit trail.** It holds encrypted values, not who masked or restored a record, or when.
 20. **Compliance.** Nothing here has been assessed against any law or standard.
+
+## Required Permissions
+
+| Action | Required permissions |
+|---|---|
+| **Masking** (`FlowAES256DataMaskingAction`) | Apex class access; **Read + Edit** on the target object, target fields, log field, and status checkbox (`with sharing` + `AccessLevel.USER_MODE`) |
+| **Encrypt Text** (`FlowAES256EncryptValueAction`) | Apex class access |
+| **Unmasking** (`FlowAES256DataUnmaskingAction`) | **System Administrator** profile **or** **`AES256_Unmask_Data`** Custom Permission, plus **Read + Edit** on the target object, restored fields, log field, and status checkbox (`USER_MODE`) |
+| **Decrypt Text** (`FlowAES256DecryptValueAction`) | **System Administrator** profile **or** **`AES256_Unmask_Data`** Custom Permission, plus Apex class access |
+
+To grant unmask/decrypt access to non-admin users, create or update a Permission Set, enable **Custom Permissions → `AES256_Unmask_Data`**, and assign it to those users.
 
 ## Test steps
 

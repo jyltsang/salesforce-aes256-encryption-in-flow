@@ -61,7 +61,7 @@ This extends the summary in the [README](../README.md#threat-model). It describe
 | Component | S | T | R | I | D | E |
 |---|---|---|---|---|---|---|
 | **Masking action** | Runs as the caller | Flow author controls fields; validated | Message only; no audit | Writes ciphertext; field names in plain text | Guarded by bulk design | `with sharing`; field updateability checked; no user-mode query |
-| **Unmasking action** | Runs as the caller | Accepts any decryptable log | Message only | Writes restored PI back to fields | Missing key stops restore | No permission gate on who may unmask |
+| **Unmasking action** | Runs as the caller (`USER_MODE`) | Verifies `#mac:` when present; accepts legacy unsigned logs | Message only | Writes restored PI back to fields | Missing key stops restore | Requires System Admin profile or `AES256_Unmask_Data` custom permission |
 | **Value actions** | Runs as the caller | n/a | n/a | Return ciphertext or plaintext to the Flow | n/a | Anyone who can run them can encrypt or decrypt with any named key |
 | **FlowAES256Util** | Key record can be replaced | n/a | n/a | Key read and cached in memory for the transaction | n/a | Reads key in system context via `getInstance` |
 | **FlowAES256Service** | n/a | Rolls back and retries; the first request wins for a shared record | n/a | n/a | Retry limit of 3 | n/a |
@@ -71,8 +71,8 @@ This extends the summary in the [README](../README.md#threat-model). It describe
 
 These are ideas, not features of the repository, and they are listed so the gap is visible.
 
-- Gate unmasking behind a custom permission, checked in the action.
-- Query and update in user mode, and add tests for users who lack field access.
+- Implemented: Unmasking and value decryption are gated behind the `System Administrator` profile or the `AES256_Unmask_Data` custom permission (`FlowAES256Util.requireUnmaskPermission`).
+- Implemented: `FlowAES256Service` queries and updates in `AccessLevel.USER_MODE`. Remaining test gap: add `System.runAs` tests for users who lack field access.
 - Bind each log line to its record Id and field name (for example by including them in the encrypted plaintext, then verifying on restore), and add an authentication code over the whole log.
 - Store the key outside the org, or derive per-record keys from a master key that is not in metadata, if the threat model includes administrators.
 - Add an action that re-encrypts logs from an old key to a new one.

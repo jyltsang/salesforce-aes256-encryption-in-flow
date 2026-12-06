@@ -20,7 +20,7 @@
 | 7 | The retention Flow scenario (conditions, roll-up, approval, next-run masking) | The Flow is not in the repository | Unverified (U3) |
 | 8 | Anyone able to read the key can decrypt everything | One key decrypts every log naming it (`FlowAES256Util.decrypt`); key is in `Symmetric_Key_Config__mdt` | Verified |
 | 9 | Sister repository keeps the decryption key off-platform and cannot restore in-org | Hybrid repository: `RSAMaskBatch`, no Apex decryption | Verified |
-| 10 | Tampering with the log cannot be detected | No MAC or authentication code in the code; nothing ties a line to a record or field | Verified (by absence) |
+| 10 | Signed logs include HMAC-SHA256 `#mac:` bound to `recordId`; legacy unsigned logs remain readable | `FlowAES256Util.signLog`, `verifyLogMac`; `FlowAES256DataUnmaskingAction.restoreRecord` | Verified |
 | **Architecture** | | | |
 | 11 | Components and their roles in the diagram | Class names and comments in `FlowAES256Service` and `FlowAES256Util` | Verified |
 | 12 | Already masked records are skipped | `FlowAES256DataMaskingAction.buildChanges`; `testSkipsAlreadyMaskedRecordsSoNoDataIsLost` | Verified |
@@ -40,8 +40,8 @@
 | 25 | Rotation is manual; old logs still decrypt after the default key changes | `testLogStillDecryptsAfterDefaultKeyIsRotated`; no re-encryption code | Verified |
 | 26 | Legacy logs with no `#key` header use the Key Name input | `testLegacyLogWithoutHeaderUsesKeyNameInput` | Verified |
 | **Threat model** | | | |
-| 27 | Actions use `with sharing`; field updateability is checked; the query is not run in user mode | Class declarations; `FlowAES256Util.requireField`, `prepare`; `Database.query` in `FlowAES256Service.queryRecords` | Verified |
-| 28 | There is no permission check on who may unmask | Search for `FeatureManagement`, `CustomPermission`, `hasPermission`, `USER_MODE`, `stripInaccessible` finds nothing | Verified (by absence) |
+| 27 | Actions use `with sharing`; field updateability is checked; queries and updates run in `AccessLevel.USER_MODE` | Class declarations; `FlowAES256Util.requireField`, `prepare`; `FlowAES256Service` | Verified |
+| 28 | Unmasking and decryption require `System Administrator` profile or `AES256_Unmask_Data` custom permission | `FlowAES256Util.requireUnmaskPermission`, `AES256_Unmask_Data.customPermission-meta.xml` | Verified |
 | 29 | Lines are not bound to record or field | `FlowAES256Util.encrypt(key, plainText)` encrypts the value only | Verified |
 | 30 | Decrypting with a wrong key normally fails but can rarely yield garbage | `testDecryptWithWrongKeyFails` accepts an exception or a different value | Verified (test intent); padding probability is general CBC knowledge (U5) |
 | 31 | Field names, key name and which fields were non-empty are plain text in the log | `restoreRecord` reads names from the log; masking tests assert `contains('MailingPostalCode: ')`; empty fields are not logged (`testMasksTextPostcodeDateAndCheckboxFields`) | Verified |

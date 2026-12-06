@@ -61,9 +61,13 @@ public with sharing class FlowAES256DataMaskingAction {
 
         for (MaskRequest req : requests) {
             Plan plan = new Plan();
-            plan.outcome = new FlowAES256Service.Outcome(req.allOrNone);
+            plan.outcome = new FlowAES256Service.Outcome(req?.allOrNone);
             try {
-                prepare(plan, req);
+                if (req == null) {
+                    plan.outcome.reject('Request cannot be null.');
+                } else {
+                    prepare(plan, req);
+                }
             } catch (Exception e) {
                 plan.outcome.reject(e.getMessage());
             }
@@ -190,7 +194,7 @@ public with sharing class FlowAES256DataMaskingAction {
                     change.put(apiName, FlowAES256Util.maskValueFor(fieldDescribe, plan.placeholder));
                 }
 
-                String log = FlowAES256Util.buildLog(plan.keyName, logLines);
+                String log = FlowAES256Util.signLog(plan.key, recordId, plan.keyName, logLines);
                 if (log.length() > plan.logField.getLength()) {
                     throw new FlowAES256Util.AES256Exception('the encrypted log needs ' + log.length()
                         + ' characters but ' + encField + ' holds ' + plan.logField.getLength());

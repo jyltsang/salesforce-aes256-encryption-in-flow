@@ -53,9 +53,13 @@ public with sharing class FlowAES256DataUnmaskingAction {
 
         for (UnmaskRequest req : requests) {
             Plan plan = new Plan();
-            plan.outcome = new FlowAES256Service.Outcome(req.allOrNone);
+            plan.outcome = new FlowAES256Service.Outcome(req?.allOrNone);
             try {
-                prepare(plan, req);
+                if (req == null) {
+                    plan.outcome.reject('Request cannot be null.');
+                } else {
+                    prepare(plan, req);
+                }
             } catch (Exception e) {
                 plan.outcome.reject(e.getMessage());
             }
@@ -89,6 +93,7 @@ public with sharing class FlowAES256DataUnmaskingAction {
     }
 
     private static void prepare(Plan plan, UnmaskRequest req) {
+        FlowAES256Util.requireUnmaskPermission();
         FlowAES256Service.Outcome outcome = plan.outcome;
         FlowAES256Service.collectRecords(outcome, req.recordsToUnmask);
         if (!outcome.isActive()) return;
@@ -143,11 +148,25 @@ public with sharing class FlowAES256DataUnmaskingAction {
         SObject restored = plan.outcome.sObjectType.newSObject(recordId);
         List<String> lines = FlowAES256Util.splitLogLines(logContent);
 
+        String expectedMac = null;
+        if (!lines.isEmpty() && lines[0].startsWith(FlowAES256Util.MAC_HEADER)) {
+            expectedMac = lines[0].substring(FlowAES256Util.MAC_HEADER.length()).trim();
+            lines.remove(0);
+        }
+
+        // Snapshot body lines before removing #key so the HMAC covers the exact signed body
+        List<String> bodyLines = new List<String>(lines);
+
         // Logs name the key that encrypted them, so they still decrypt after the default key is rotated
         String loggedKeyName = FlowAES256Util.readKeyName(lines);
         if (loggedKeyName != null) lines.remove(0);
         String keyName = loggedKeyName != null ? loggedKeyName : plan.fallbackKeyName;
         Blob keyBlob = FlowAES256Util.getKey(keyName);
+
+        if (expectedMac != null && !FlowAES256Util.verifyLogMac(keyBlob, recordId, bodyLines, expectedMac)) {
+            throw new FlowAES256Util.AES256Exception('could not verify log integrity with key ' + keyName
+                + '; the log may have been altered or copied from another record');
+        }
 
         for (String line : lines) {
             Integer separatorIndex = line.indexOf(FlowAES256Util.LOG_SEPARATOR);
