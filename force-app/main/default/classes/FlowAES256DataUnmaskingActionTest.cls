@@ -281,7 +281,7 @@ private class FlowAES256DataUnmaskingActionTest {
         FlowAES256TestData.mask(new List<SObject>{ contacts[0] }, new List<String>{ 'Email' });
 
         String signedLogFromFirst = FlowAES256TestData.requeryContact(contacts[0].Id).Description;
-        System.assert(signedLogFromFirst.startsWith(FlowAES256Util.MAC_HEADER), 'Masking should sign new logs');
+        System.assert(signedLogFromFirst.contains('\n' + FlowAES256Util.MAC_HEADER), 'Masking should sign new logs');
 
         contacts[1].Description = signedLogFromFirst;
         contacts[1].Email = null;

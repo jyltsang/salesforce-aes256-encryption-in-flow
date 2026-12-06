@@ -148,24 +148,25 @@ public with sharing class FlowAES256DataUnmaskingAction {
         SObject restored = plan.outcome.sObjectType.newSObject(recordId);
         List<String> lines = FlowAES256Util.splitLogLines(logContent);
 
-        String expectedMac = null;
-        if (!lines.isEmpty() && lines[0].startsWith(FlowAES256Util.MAC_HEADER)) {
-            expectedMac = lines[0].substring(FlowAES256Util.MAC_HEADER.length()).trim();
-            lines.remove(0);
-        }
-
-        // Snapshot body lines before removing #key so the HMAC covers the exact signed body
-        List<String> bodyLines = new List<String>(lines);
-
         // Logs name the key that encrypted them, so they still decrypt after the default key is rotated
         String loggedKeyName = FlowAES256Util.readKeyName(lines);
         if (loggedKeyName != null) lines.remove(0);
         String keyName = loggedKeyName != null ? loggedKeyName : plan.fallbackKeyName;
         Blob keyBlob = FlowAES256Util.getKey(keyName);
 
-        if (expectedMac != null && !FlowAES256Util.verifyLogMac(keyBlob, recordId, bodyLines, expectedMac)) {
-            throw new FlowAES256Util.AES256Exception('could not verify log integrity with key ' + keyName
-                + '; the log may have been altered or copied from another record');
+        String expectedMac = null;
+        if (!lines.isEmpty() && lines[0].startsWith(FlowAES256Util.MAC_HEADER)) {
+            expectedMac = lines[0].substring(FlowAES256Util.MAC_HEADER.length()).trim();
+            lines.remove(0);
+        }
+
+        if (expectedMac != null) {
+            List<String> bodyLines = new List<String>{ FlowAES256Util.KEY_HEADER + keyName };
+            bodyLines.addAll(lines);
+            if (!FlowAES256Util.verifyLogMac(keyBlob, recordId, bodyLines, expectedMac)) {
+                throw new FlowAES256Util.AES256Exception('could not verify log integrity with key ' + keyName
+                    + '; the log may have been altered or copied from another record');
+            }
         }
 
         for (String line : lines) {

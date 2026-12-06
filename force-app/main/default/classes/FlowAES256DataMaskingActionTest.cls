@@ -48,7 +48,7 @@ private class FlowAES256DataMaskingActionTest {
         System.assertEquals(null, masked.NumberOfEmployees);
         System.assertEquals(null, masked.AnnualRevenue);
         System.assertEquals(null, masked.PostalCode);
-        System.assertEquals(4, FlowAES256Util.splitLogLines(masked.Description).size(), 'Key header plus three fields');
+        System.assertEquals(5, FlowAES256Util.splitLogLines(masked.Description).size(), 'Key header, MAC header, plus three fields');
     }
 
     @IsTest

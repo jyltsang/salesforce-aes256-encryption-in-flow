@@ -266,9 +266,11 @@ public inherited sharing class FlowAES256Util {
 
     // Signs the log with HMAC-SHA256 bound to recordId so ciphertext cannot be altered or swapped across records
     public static String signLog(Blob key, Id recordId, String keyName, List<String> fieldLines) {
-        String body = buildLog(keyName, fieldLines);
+        String resolvedKey = resolveKeyName(keyName);
+        String body = buildLog(resolvedKey, fieldLines);
         String mac = computeLogMac(key, recordId, body);
-        return MAC_HEADER + mac + '\n' + body;
+        return KEY_HEADER + resolvedKey + '\n' + MAC_HEADER + mac
+            + (fieldLines.isEmpty() ? '' : '\n' + String.join(fieldLines, '\n'));
     }
 
     public static Boolean verifyLogMac(Blob key, Id recordId, List<String> bodyLines, String expectedMac) {
